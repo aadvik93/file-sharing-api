@@ -1,0 +1,132 @@
+openapi: 3.0.3
+info:
+  title: File Sharing API
+  version: 1.0.0
+  description: Secure file upload, owner-only management, and expiring public share links.
+servers:
+  - url: http://localhost:3000
+paths:
+  /health:
+    get:
+      summary: Health check
+      responses:
+        "200":
+          description: Service is ready
+  /api/auth/register:
+    post:
+      summary: Register an account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 12, maxLength: 128 }
+      responses:
+        "201": { description: Account created and access token returned }
+        "409": { description: Email is already registered }
+  /api/auth/login:
+    post:
+      summary: Log in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200": { description: Access token returned }
+        "401": { description: Invalid credentials }
+  /api/files:
+    get:
+      summary: List owned files and quota usage
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: Files and storage totals }
+    post:
+      summary: Upload a file
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201": { description: File uploaded }
+        "413": { description: File exceeds size or storage quota }
+        "415": { description: File type is not allowed }
+  /api/files/{fileId}:
+    parameters:
+      - { name: fileId, in: path, required: true, schema: { type: string } }
+    get:
+      summary: Get owned file metadata
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: File metadata }
+        "404": { description: File not found }
+    delete:
+      summary: Soft-delete an owned file and revoke its shares
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: File removed }
+  /api/files/{fileId}/download:
+    get:
+      summary: Download an owned file
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: fileId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: File content }
+  /api/files/{fileId}/shares:
+    post:
+      summary: Create an expiring share link
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: fileId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expiresInHours: { type: number, minimum: 1 }
+                password: { type: string, minLength: 8, maxLength: 128 }
+      responses:
+        "201": { description: Share URL and expiry }
+  /api/files/{fileId}/shares/{shareId}:
+    delete:
+      summary: Revoke an owned share link
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: fileId, in: path, required: true, schema: { type: string } }
+        - { name: shareId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Share link revoked }
+        "404": { description: Share link not found }
+  /api/shares/{token}:
+    get:
+      summary: Download a shared file
+      parameters:
+        - { name: token, in: path, required: true, schema: { type: string } }
+        - { name: x-share-password, in: header, required: false, schema: { type: string } }
+      responses:
+        "200": { description: File content }
+        "401": { description: A valid share password is required }
+        "404": { description: Link is invalid, revoked, or expired }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
